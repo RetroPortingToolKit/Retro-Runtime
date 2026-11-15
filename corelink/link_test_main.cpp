@@ -98,6 +98,9 @@ int main(int argc, char** argv) {
     bool seat0 = true;
     bool presentation_test = false;
     bool unpaced = false, cpu_repeat_test = false, cpu_pairs_test = false;
+    bool frame_hashes = false;
+    struct Viewport { std::uint64_t at; std::uint32_t width, height; };
+    std::vector<Viewport> viewports;
     bool expect_route_end = false;
     std::string restart_route;
     std::vector<std::pair<std::uint64_t, std::uint32_t>> script;
@@ -146,6 +149,21 @@ int main(int argc, char** argv) {
         else if (a == "--frames") frames = std::strtoull(val().c_str(), nullptr, 10);
         else if (a == "--video-every") video_every = std::strtoull(val().c_str(), nullptr, 10);
         else if (a == "--pcm-hash") pcm_hash = true;
+        else if (a == "--frame-hashes") frame_hashes = true;
+        else if (a == "--viewport") {
+            const std::string value = val();
+            std::size_t start = 0;
+            while (start < value.size()) {
+                const auto end = value.find(',', start);
+                const auto item = value.substr(start, end == std::string::npos ? end : end - start);
+                unsigned long long at; unsigned width, height; int consumed = 0;
+                if (std::sscanf(item.c_str(), "%llu:%ux%u%n", &at, &width, &height, &consumed) != 3 ||
+                    consumed != static_cast<int>(item.size())) die("--viewport F:WxH,...");
+                viewports.push_back({at, width, height});
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+        }
         else if (a == "--cpu-pixel-pairs") spec.cpu_pixel_pairs = true;
         else if (a == "--unpaced") { unpaced = true; spec.extra_args.push_back("--unpaced"); }
         else if (a == "--cpu-repeat-test") cpu_repeat_test = true;
@@ -265,6 +283,12 @@ int main(int argc, char** argv) {
     };
 
     // ---- the same frames headless mode runs, one grant each -----------------
+    std::ofstream hashes;
+    if (frame_hashes) {
+        hashes.open(spec.session_dir / "picture_hashes.tsv");
+        if (!hashes) die("cannot open picture_hashes.tsv");
+        hashes << "grant\tpicture\tgame\twidth\theight\tstored_width\tformat\trgba_fnv64\n";
+    }
     bool ok = true;
     for (std::uint64_t k = 1; k <= frames && ok; ++k) {
         for (const AccessorySend& snd : sends) {
@@ -293,8 +317,11 @@ int main(int argc, char** argv) {
             pads[0].axes[RCORE_AXIS_RY] = held & kRUp ? 32767 : held & kRDown ? -32767 : 0;
         }
         // Fixture exercises resize, unavailable/minimized, then recovery.
-        const std::uint32_t pw = presentation_test && k != 3 ? (k == 1 ? 1280 : 2560) : 0;
-        const std::uint32_t ph = presentation_test && k != 3 ? (k == 1 ? 720 : 1080) : 0;
+        std::uint32_t pw = presentation_test && k != 3 ? (k == 1 ? 1280 : 2560) : 0;
+        std::uint32_t ph = presentation_test && k != 3 ? (k == 1 ? 720 : 1080) : 0;
+        for (const auto& viewport : viewports) if (viewport.at <= k) {
+            pw = viewport.width; ph = viewport.height;
+        }
         const bool video_requested = k==frames || (video_every && k%video_every==0);
         if (!link.grant(pads, pw, ph, video_requested)) {
             if (expect_route_end) {
@@ -308,6 +335,22 @@ int main(int argc, char** argv) {
         const bool clean_route_end = expect_route_end && link.state()==LinkState::Ended && !link.exit_code();
         if (link.state() != LinkState::Ready && !clean_route_end) ok = false;
         if (link.take_frame()) ++pictures;
+        if (frame_hashes) {
+            const auto* f = link.frame_info();
+            const auto* px = link.frame_pixels();
+            if (!f || !px) die("no CPU picture for --frame-hashes");
+            const std::uint32_t repeat = f->pixel_format == RCORE_PIXEL_RGBA8_X2 ? 2 : 1;
+            std::uint64_t hash = 0xcbf29ce484222325ull;
+            for (std::uint32_t y = 0; y < f->height; ++y)
+                for (std::uint32_t x = 0; x < f->width * repeat; ++x)
+                    for (unsigned c = 0; c < 4; ++c)
+                        hash = (hash ^ px[std::size_t(y) * f->stride + (x / repeat) * 4 + c]) *
+                               0x100000001b3ull;
+            char hex[17]; std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
+            hashes << k << '\t' << f->frame_number << '\t' << link.frame_stats().game_frame << '\t'
+                   << f->width * repeat << '\t' << f->height << '\t' << f->width << '\t'
+                   << f->pixel_format << '\t' << hex << '\n';
+        }
         if (cpu_repeat_test) {
             const auto* f = link.frame_info();
             const auto* pixels = link.frame_pixels();
@@ -418,6 +461,7 @@ int main(int argc, char** argv) {
     std::printf("frame stats: game %llu work %s\n",
                 static_cast<unsigned long long>(link.frame_stats().game_frame),
                 link.frame_stats().work_ns ? "measured" : "none");
+    std::printf("frame work: %llu ns\n", static_cast<unsigned long long>(link.frame_stats().work_ns));
     std::printf("link-test: %llu frame(s) granted and done, runner exit %d, %u fault(s)\n",
                 static_cast<unsigned long long>(link.frames_done()), link.exit_code(), faults);
     return (ok && !faults) ? 0 : 1;

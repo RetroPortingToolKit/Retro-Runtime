@@ -9,10 +9,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <stdexcept>
 #include <vector>
 
 namespace retro::runner {
@@ -101,11 +103,36 @@ public:
     LinkSink(Channel& sock, SharedHeader* shm, const fs::path& out, bool unpaced)
         : sock_(sock), shm_(shm), unpaced_(unpaced), log_(out / "core.log"), events_(out / "events.tsv") {
         base_ = reinterpret_cast<std::uint8_t*>(shm);
+        // Private qualification only: exercise normal SDK loan refusal without
+        // changing the host table, Grant protocol, or the core's implementation.
+        if (const char* ranges = std::getenv("RETRO_QA_CPU_TARGET_REFUSE")) {
+            std::string text(ranges); std::size_t start = 0;
+            while (start < text.size()) {
+                const auto comma = text.find(',', start);
+                const auto item = text.substr(start, comma == std::string::npos ? comma : comma - start);
+                unsigned long long first, last; int consumed = 0;
+                if (std::sscanf(item.c_str(), "%llu:%llu%n", &first, &last, &consumed) == 2 &&
+                    consumed == static_cast<int>(item.size()) && first <= last)
+                    qa_cpu_refuse_.emplace_back(first, last);
+                else throw std::runtime_error("RETRO_QA_CPU_TARGET_REFUSE needs FIRST:LAST,...");
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+        }
+        if (std::getenv("RETRO_QA_CPU_TARGET_LOG")) {
+            qa_cpu_log_.open(out / "cpu_loans.tsv");
+            if (!qa_cpu_log_) throw std::runtime_error("cannot open cpu_loans.tsv");
+            qa_cpu_log_ << "field\twidth\theight\tformat\taccepted\n";
+        }
     }
     ~LinkSink() override {
         for (auto& item : gpu_rings_) close_gpu_handles(item.second);
     }
-    void set_gpu_capabilities(const rcore_gpu_capabilities& caps) { gpu_caps_ = caps; }
+    void set_gpu_capabilities(const rcore_gpu_capabilities& caps) {
+        gpu_caps_ = caps;
+        log_ << "HOST_VIDEO gpu_handles=" << caps.handle_types << " gpu_syncs=" << caps.sync_types
+             << " cpu_loan=1\n";
+    }
     void video_progress(std::uint64_t, std::uint64_t game_frame) override {
         last_game_frame = game_frame;
     }
@@ -248,10 +275,19 @@ public:
 
     bool acquire_cpu(std::uint32_t width, std::uint32_t height, std::uint32_t format,
                      rcore_cpu_video_target& out) override {
-        if (cpu_loan_ || !width || !height ||
+        const bool qa_refuse = std::any_of(qa_cpu_refuse_.begin(), qa_cpu_refuse_.end(),
+            [&](const auto& range) { return range.first <= frame_number && frame_number <= range.second; });
+        auto qa_log = [&](bool accepted) {
+            if (qa_cpu_log_) qa_cpu_log_ << frame_number << '\t' << width << '\t' << height << '\t'
+                << format << '\t' << accepted << '\n';
+        };
+        if (qa_refuse || cpu_loan_ || !width || !height ||
             (format != RCORE_PIXEL_RGBA8 && format != RCORE_PIXEL_RGBA8_X2) ||
             (format == RCORE_PIXEL_RGBA8_X2 && (!cpu_pixel_pairs || width > kMaxFrameWidth / 2)) ||
-            width > kMaxFrameWidth || height > kMaxFrameHeight) return false;
+            width > kMaxFrameWidth || height > kMaxFrameHeight) {
+            qa_log(false); return false;
+        }
+        qa_log(true);
         out.width = width; out.height = height; out.stride = width * 4;
         out.pixel_format = format;
         out.pixels = base_ + shm_->frames_offset + std::size_t(back_) * kFrameSlotBytes;
@@ -430,6 +466,8 @@ private:
     }
     std::map<std::uint64_t, GpuRing> gpu_rings_;
     rcore_gpu_capabilities gpu_caps_{};
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> qa_cpu_refuse_;
+    std::ofstream qa_cpu_log_;
     std::uint64_t gpu_last_generation_ = 0;
     Channel& sock_;
     SharedHeader* shm_;
