@@ -74,6 +74,7 @@ public:
     // Declared options with their defaults, then `overrides` on top. An
     // override naming an undeclared key is refused (returns false, *error).
     bool set_options(const std::map<std::string, std::string>& overrides, std::string* error);
+    void set_netplay_seat(std::uint32_t slot);
     // Declared keys and their resolved values; nullopt = unset.
     const std::map<std::string, std::optional<std::string>>& options() const { return options_; }
     void set_route(Route* route) { route_ = route; }
@@ -115,6 +116,10 @@ public:
     void adopt_external_save_regions(const rcore_save_region* regions, std::uint32_t count,
                                      const std::vector<std::uint8_t*>& memory);
     const std::vector<SaveRegion>& save_regions() const { return regions_; }
+    const SaveRegion* cartridge_eeprom() const;
+    // Peers must start on the same cartridge progress. Include the bytes
+    // actually mapped for the core, after the host fills the regions.
+    void append_cartridge_save_identity(std::vector<std::string>& content) const;
     // Write every file-backed region back, as a frontend persists saves.
     void persist_save_regions() const;
 

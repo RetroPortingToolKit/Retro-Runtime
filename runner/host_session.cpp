@@ -1,5 +1,6 @@
 #include "host_session.hpp"
 #include "route.hpp"
+#include "sha256.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -193,6 +194,11 @@ void HostSession::begin_frame_accessories() {
     }
 }
 
+void HostSession::set_netplay_seat(std::uint32_t slot) {
+    const auto it = options_.find("netplay.local_seat");
+    if (it != options_.end()) it->second = std::to_string(slot + 1);
+}
+
 bool HostSession::set_options(const std::map<std::string, std::string>& overrides,
                               std::string* error) {
     options_.clear();
@@ -257,6 +263,20 @@ void HostSession::adopt_external_save_regions(const rcore_save_region* regions,
         s.size = static_cast<size_t>(r.size);
         regions_.push_back(std::move(s));
     }
+}
+
+void HostSession::append_cartridge_save_identity(std::vector<std::string>& content) const {
+    for (const SaveRegion& r : regions_) {
+        if (r.kind != RCORE_SAVE_BATTERY && r.kind != RCORE_SAVE_EEPROM) continue;
+        content.push_back("cartridge-save " + r.id + " " + sha256_hex(r.data, r.size));
+    }
+}
+
+const SaveRegion* HostSession::cartridge_eeprom() const {
+    for (const SaveRegion& r : regions_) {
+        if (r.kind == RCORE_SAVE_EEPROM && r.id == "eeprom") return &r;
+    }
+    return nullptr;
 }
 
 void HostSession::persist_save_regions() const {

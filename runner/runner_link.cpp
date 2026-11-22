@@ -556,6 +556,7 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
         return exiting(sock, 2, "netplay: " + err);
     std::uint64_t net_tick = 0;
     if (a.netplay) {
+        session.set_netplay_seat(static_cast<std::uint32_t>(a.net.slot));
         session.set_input_source([&](std::uint32_t seat, rcore_pad& pad) { pad = ns.seat_pad(seat); });
         session.set_session_clock(a.net.epoch_s * 1000000ull, [&] { return net_tick; });
     }
@@ -670,6 +671,7 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
         if (rom_sha.empty()) return exiting(sock, 2, "netplay: the ROM is unreadable");
         net.content.push_back("rom " + rom_sha);
         if (!a.package_sha256.empty()) net.content.push_back("package " + a.package_sha256);
+        session.append_cartridge_save_identity(net.content);
         std::uint32_t n = 0;
         const rcore_option* decl = core.api->options ? core.api->options(&n) : nullptr;
         for (std::uint32_t i = 0; decl && i < n; ++i) {
@@ -690,7 +692,8 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
                                   file_sha256_hex(utf8_path(a.tpak_roms[seat])) + " save " + save);
         }
         std::string nerr;
-        if (!ns.start(core, net, &nerr)) return exiting(sock, 2, "netplay: " + nerr);
+        if (!ns.start(core, net, &nerr, session.cartridge_eeprom()))
+            return exiting(sock, 2, "netplay: " + nerr);
     }
 
     EmptyMsg ready{};
@@ -870,8 +873,17 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
             // paces the hub -- while still hearing the hub's Quit.
             ns.stage_local(g.pads[0]);
             bool quit = false;
+            bool reported_waiting = false;
             for (;;) {
                 const NetSession::Admit adm = ns.poll();
+                const bool waiting = ns.waiting_for_peer();
+                if (waiting != reported_waiting && link_has_netplay_waiting(session_minor)) {
+                    NetplayWaitingMsg m{};
+                    m.h.type = Msg::NetplayWaiting;
+                    m.waiting = waiting;
+                    send_msg(sock, m);
+                    reported_waiting = waiting;
+                }
                 if (adm == NetSession::Admit::Stall) {
                     const std::string end = ns.ended();
                     if (!end.empty()) {
@@ -896,7 +908,13 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
                 const rcore_result rc = adm == NetSession::Admit::Live
                                             ? timed(core.api->run_frame)
                                             : timed(core.api->run_frame_resim);
-                ns.finish(adm);
+                if (rc == RCORE_OK) ns.finish(adm);
+                const std::string end = ns.ended();
+                if (!end.empty()) {
+                    code = exiting(sock, 4, "netplay: " + end);
+                    quit = true;
+                    break;
+                }
                 if (rc != RCORE_OK || adm == NetSession::Admit::Live) {
                     done.result = rc;
                     break;
