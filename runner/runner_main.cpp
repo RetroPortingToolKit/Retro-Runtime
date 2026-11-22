@@ -317,6 +317,7 @@ void print_version() {
                 "netplay %d\n"
                 "netplay_module_abi %u\n"
                 "accessory_data 1\n"
+                "pause_companion 1\n"
                 "safe_interactive_recording 1\n"
                 "boot_routes 1\n",
                 RETRO_RUNTIME_VERSION, RETRO_RUNTIME_VERSION, RETRO_RUNTIME_COMMIT,
@@ -423,6 +424,7 @@ int main(int argc, char** argv) {
     std::array<std::optional<fs::path>, retro::runner::kTransferPakSeats> tpak_saves, tpak_rtcs;
     // --vruN, N = 1-4: the VRU microphone on seat N (rev 7 data accessory).
     std::array<bool, retro::runner::kVruSeats> vru_seats{};
+    bool companion_menu = false;
     std::optional<fs::path> accessory_script;
     std::string link_handles;
     bool gl = false, strict = false, seat0 = true, list_options = false, link = false, unpaced = false;
@@ -478,6 +480,7 @@ int main(int argc, char** argv) {
         else if (a.size() == 6 && a.compare(0, 5, "--vru") == 0 && a[5] >= '1' &&
                  a[5] < static_cast<char>('1' + retro::runner::kVruSeats))
             vru_seats[static_cast<std::size_t>(a[5] - '1')] = true;
+        else if (a == "--companion-menu") companion_menu = true;
         else if (a == "--accessory-script") accessory_script = retro::corelink::utf8_path(val());
         else if (a == "--gl") gl = true;
         else if (a == "--link") link = true;
@@ -536,7 +539,9 @@ int main(int argc, char** argv) {
         }
     }
     if (core_path.empty()) die("--core <library> is required");
-    if (route_args.active() && (netplay || load_state || replay_at || accessory_script ||
+    if (companion_menu && (!link || netplay))
+        die("--companion-menu requires a local link session");
+    if (route_args.active() && (netplay || companion_menu || load_state || replay_at || accessory_script ||
         std::any_of(vru_seats.begin(),vru_seats.end(),[](bool v){return v;}) ||
         std::any_of(tpak_roms.begin(),tpak_roms.end(),[](const auto& v){return !v.empty();})))
         die("boot routes refuse netplay, loaded states and accessories");
@@ -621,6 +626,8 @@ int main(int argc, char** argv) {
     if (!describe && (!(info.capabilities & RCORE_CAP_RUN_FRAME) || !core.api->run_frame)) {
         die("this runner drives RUN_FRAME cores only; the core declares none");
     }
+    if (companion_menu && !(info.capabilities & RCORE_CAP_ACCESSORY_DATA))
+        die("--companion-menu requires a core with accessory data");
 
     // ---- data accessories: only what the core declares it takes -----------
     const std::vector<retro::runner::DataAccessory> data_accessories =
@@ -686,6 +693,7 @@ int main(int argc, char** argv) {
         la.load_state = load_state;
         la.tpak_roms = tpak_roms;
         la.data_accessories = data_accessories;
+        la.companion_menu = companion_menu;
         la.link_handles = link_handles;
         la.netplay = netplay;
         la.net = net;

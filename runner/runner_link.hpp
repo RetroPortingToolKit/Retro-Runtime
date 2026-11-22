@@ -70,6 +70,7 @@ struct LinkArgs {
     std::array<std::string, kTransferPakSeats> tpak_roms;
     // --vruN: the data accessories, already checked against the core.
     std::vector<DataAccessory> data_accessories;
+    bool companion_menu = false; // --companion-menu: host channel, seat 0 slot 1.
     std::string link_handles; // --link-handles (Windows)
     // Netplay (--net-*): the hub grants frames with the LOCAL player's pad in
     // seat 0; the session supplies every seat's published row.

@@ -144,6 +144,11 @@ Exit codes:
 | 2 | refused before the core ran: arguments, load, ABI, manifest or game package |
 | 3 | the core broke the contract: an undeclared option key |
 
+The launcher can pass `--companion-menu` to a local `--link` session. This
+reserves accessory channel seat 0, slot 1 for the title's pause companion
+without changing the controller assignment. It requires a core with
+`accessory_data`. Such runners print `pause_companion 1` in `--version`.
+
 ## `--describe`
 
 What a core declares, printed without a ROM and without a session. The runner
