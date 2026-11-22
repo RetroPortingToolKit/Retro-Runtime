@@ -120,17 +120,18 @@ public:
 
     // Data accessories (rev 7, docs/CORE_ABI.md "Accessory data"): the host
     // side of accessory_poll / accessory_notify. A binding is registered before
-    // init(); from then on that seat reads NO pad -- input_get answers
+    // init(); a binding that replaces the pad makes input_get answer
     // connected = 0 whatever the Sink or the netplay source says, because the
     // console reads the port as the accessory alone, and a host that grants a
-    // pad there must not leak it. Messages queued with queue_accessory_data()
+    // pad there must not leak it. Host-only channels leave the pad connected.
+    // Messages queued with queue_accessory_data()
     // wait until begin_frame_accessories(), which makes everything queued so
     // far THE frame's sequence: accessory_poll hands it out one message at a
     // time, and a drain (calls until 0) can be repeated within the frame and
     // see the same sequence again. The next begin_frame_accessories() drops
     // what the core did not take. Bytes for a (seat, slot) with no binding
     // are refused (false), never queued.
-    void bind_data_accessory(std::uint32_t seat, std::uint32_t slot);
+    void bind_data_accessory(std::uint32_t seat, std::uint32_t slot, bool replaces_pad = true);
     bool is_data_accessory(std::uint32_t seat, std::uint32_t slot) const;
     bool queue_accessory_data(std::uint32_t seat, std::uint32_t slot, const void* data,
                               std::size_t len);
@@ -181,6 +182,7 @@ private:
 
     struct AccessoryQueue {
         std::uint32_t seat = 0, slot = 0;
+        bool replaces_pad = true;
         std::vector<std::vector<std::uint8_t>> pending; // arrived, for the next frame
         std::vector<std::vector<std::uint8_t>> frame;   // this frame's sequence
         std::size_t cursor = 0;                         // the next frame[] to hand out

@@ -516,7 +516,7 @@ int run_link_mode(const LoadedCore& core, const CoreManifest& manifest, const Li
     }
     session.offer_cpu_frames();
     for (const DataAccessory& d : a.data_accessories) session.bind_data_accessory(d.seat, d.slot);
-    if (a.companion_menu) session.bind_data_accessory(0, 1);
+    if (a.companion_menu) session.bind_data_accessory(0, 1, /*replaces_pad=*/false);
     // 2.1: a hub's AccessoryData, queued for the next granted frame. One
     // arriving for a (seat, slot) nothing is plugged into is dropped and said
     // once: the hub and the runner disagree about what is bound.
