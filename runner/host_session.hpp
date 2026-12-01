@@ -125,10 +125,9 @@ public:
 
     // Data accessories (rev 7, docs/CORE_ABI.md "Accessory data"): the host
     // side of accessory_poll / accessory_notify. A binding is registered before
-    // init(); from then on that seat reads NO pad -- input_get answers
-    // connected = 0 whatever the Sink or the netplay source says, because the
-    // console reads the port as the accessory alone, and a host that grants a
-    // pad there must not leak it. Messages queued with queue_accessory_data()
+    // init(); slot 0 replaces the pad (input_get answers connected = 0), while
+    // other slots leave the controller connected. A host must not leak a pad
+    // into a port occupied by the VRU. Messages queued with queue_accessory_data()
     // wait until begin_frame_accessories(), which makes everything queued so
     // far THE frame's sequence: accessory_poll hands it out one message at a
     // time, and a drain (calls until 0) can be repeated within the frame and
