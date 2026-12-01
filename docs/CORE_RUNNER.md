@@ -92,7 +92,7 @@ advance on every field.
    for any declared content-free type. Seat and slot are zero-based (0..31);
    duplicate channels are refused. A channel in slot 1 leaves the seat's
    controller in slot 0 available, as required by a companion-menu worker.
-   - **The bound seat reads no pad.** `input_get` for that seat answers
+   - **A slot-0 data accessory replaces the pad.** `input_get` for that seat answers
      `connected = 0`, decided in `HostSession` on the one input path every
      mode shares, so neither the headless script nor a hub's grant can leak a
      pad into a port the console reads as the VRU alone.

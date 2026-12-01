@@ -331,7 +331,7 @@ void HostSession::h_input(void* ctx, std::uint32_t seat, rcore_pad* out) {
     // the accessory alone on that port. Decided here, on the one path every
     // mode shares, so neither a Sink nor a hub can leak a pad into it.
     bool accessory_seat = false;
-    for (const AccessoryQueue& q : s->accessories_) accessory_seat |= q.seat == seat;
+    for (const AccessoryQueue& q : s->accessories_) accessory_seat |= q.seat == seat && q.slot == 0;
     if (seat < RCORE_MAX_SEATS && !accessory_seat) {
         if (s->input_source_) s->input_source_(seat, pad);
         else s->sink_.input(seat, pad);
