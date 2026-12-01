@@ -88,7 +88,11 @@ advance on every field.
    and slot in its masks -- this is the first thing the runner reads
    `accessory_types()` for. A `NETPLAY` type is also refused in a netplay
    session (`--net-*`): its bytes are not replicated to the peers yet.
-   - **The bound seat reads no pad.** `input_get` for that seat answers
+   `--data-accessory <type>:<seat>:<slot>` uses the same checks and queues
+   for any declared content-free type. Seat and slot are zero-based (0..31);
+   duplicate channels are refused. A channel in slot 1 leaves the seat's
+   controller in slot 0 available, as required by a companion-menu worker.
+   - **A slot-0 data accessory replaces the pad.** `input_get` for that seat answers
      `connected = 0`, decided in `HostSession` on the one input path every
      mode shares, so neither the headless script nor a hub's grant can leak a
      pad into a port the console reads as the VRU alone.

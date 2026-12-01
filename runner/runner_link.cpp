@@ -67,7 +67,12 @@ std::string check_data_accessories(const LoadedCore& core, const std::vector<Dat
     std::uint32_t n = 0;
     const rcore_accessory_type* types =
         core.api->accessory_types ? core.api->accessory_types(&n) : nullptr;
-    for (const DataAccessory& a : list) {
+    for (std::size_t index = 0; index < list.size(); ++index) {
+        const DataAccessory& a = list[index];
+        if (a.seat >= 32 || a.slot >= 32) return "data accessory seat and slot must be in 0..31";
+        for (std::size_t previous = 0; previous < index; ++previous)
+            if (list[previous].seat == a.seat && list[previous].slot == a.slot)
+                return "two data accessories occupy seat " + std::to_string(a.seat) + " slot " + std::to_string(a.slot);
         const rcore_accessory_type* t = nullptr;
         for (std::uint32_t i = 0; types && i < n; ++i) {
             if (types[i].id && a.type_id == types[i].id) t = &types[i];

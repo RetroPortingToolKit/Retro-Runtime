@@ -327,11 +327,11 @@ void HostSession::h_input(void* ctx, std::uint32_t seat, rcore_pad* out) {
     pad.struct_size = sizeof(rcore_pad);
     HostSession* s = self(ctx);
     if (s->route_ && s->route_->input(seat, pad)) { *out = pad; return; }
-    // A seat bound to a data accessory reads no pad (rev 7): the console sees
-    // the accessory alone on that port. Decided here, on the one path every
-    // mode shares, so neither a Sink nor a hub can leak a pad into it.
+    // Slot 0 replaces the pad (the VRU); auxiliary channels in other slots
+    // leave it connected. Decided here, on the one path every mode shares,
+    // so neither a Sink nor a hub can leak a pad into a VRU port.
     bool accessory_seat = false;
-    for (const AccessoryQueue& q : s->accessories_) accessory_seat |= q.seat == seat;
+    for (const AccessoryQueue& q : s->accessories_) accessory_seat |= q.seat == seat && q.slot == 0;
     if (seat < RCORE_MAX_SEATS && !accessory_seat) {
         if (s->input_source_) s->input_source_(seat, pad);
         else s->sink_.input(seat, pad);

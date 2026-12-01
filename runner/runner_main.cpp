@@ -45,6 +45,9 @@
 // one `frame<TAB>seat<TAB>slot<TAB>bytes` line per message, seen by the core
 // in that frame; what the core notifies back prints to stderr as
 //   ACCESSORY_NOTIFY <seat> <slot> <bytes>
+// --data-accessory <type>:<seat>:<slot> binds any content-free accessory
+// declared by the core. Seats and slots are zero-based; pads remain available
+// when the data channel occupies a slot other than the controller's slot 0.
 //
 // --package <library>: a GAME_PACKAGE core's generated-code package, passed
 // as rcore_load_params.package_path. Required for such a core, refused for
@@ -424,6 +427,7 @@ int main(int argc, char** argv) {
     std::array<std::optional<fs::path>, retro::runner::kTransferPakSeats> tpak_saves, tpak_rtcs;
     // --vruN, N = 1-4: the VRU microphone on seat N (rev 7 data accessory).
     std::array<bool, retro::runner::kVruSeats> vru_seats{};
+    std::vector<retro::runner::DataAccessory> requested_accessories;
     std::optional<fs::path> accessory_script;
     std::string link_handles;
     bool gl = false, strict = false, seat0 = true, list_options = false, link = false, unpaced = false;
@@ -480,6 +484,19 @@ int main(int argc, char** argv) {
         else if (a.size() == 6 && a.compare(0, 5, "--vru") == 0 && a[5] >= '1' &&
                  a[5] < static_cast<char>('1' + retro::runner::kVruSeats))
             vru_seats[static_cast<std::size_t>(a[5] - '1')] = true;
+        else if (a == "--data-accessory") {
+            const auto declaration = val();
+            const auto first = declaration.find(':');
+            const auto second = first == std::string::npos ? first : declaration.find(':', first + 1);
+            if (first == 0 || first == std::string::npos || second == std::string::npos ||
+                declaration.find(':', second + 1) != std::string::npos)
+                die("--data-accessory requires <type>:<seat>:<slot>");
+            const auto seat = num(declaration.substr(first + 1, second - first - 1));
+            const auto slot = num(declaration.substr(second + 1));
+            if (seat >= 32 || slot >= 32) die("--data-accessory seat and slot must be in 0..31");
+            requested_accessories.push_back({static_cast<std::uint32_t>(seat),
+                                            static_cast<std::uint32_t>(slot), declaration.substr(0, first)});
+        }
         else if (a == "--accessory-script") accessory_script = retro::corelink::utf8_path(val());
         else if (a == "--gl") gl = true;
         else if (a == "--link") link = true;
@@ -547,7 +564,7 @@ int main(int argc, char** argv) {
     if (core_path.empty()) die("--core <library> is required");
     if (resolve_mod_plan && (describe || link || netplay || route_args.active() || load_state || replay_at))
         die("--resolve-mod-plan requires a standalone cold load");
-    if (route_args.active() && (netplay || load_state || replay_at || accessory_script ||
+    if (route_args.active() && (netplay || load_state || replay_at || accessory_script || !requested_accessories.empty() ||
         std::any_of(vru_seats.begin(),vru_seats.end(),[](bool v){return v;}) ||
         std::any_of(tpak_roms.begin(),tpak_roms.end(),[](const auto& v){return !v.empty();})))
         die("boot routes refuse netplay, loaded states and accessories");
@@ -634,14 +651,15 @@ int main(int argc, char** argv) {
     }
 
     // ---- data accessories: only what the core declares it takes -----------
-    const std::vector<retro::runner::DataAccessory> data_accessories =
+    std::vector<retro::runner::DataAccessory> data_accessories =
         retro::runner::vru_accessories(vru_seats);
+    data_accessories.insert(data_accessories.end(), requested_accessories.begin(), requested_accessories.end());
     if (const std::string why = retro::runner::check_data_accessories(core, data_accessories, netplay);
         !why.empty()) {
         die(why);
     }
     if (accessory_script && data_accessories.empty()) {
-        die("--accessory-script: nothing to feed; no --vruN was given");
+        die("--accessory-script: nothing to feed; bind --vruN or --data-accessory first");
     }
 
     // ---- the game package: required by a GAME_PACKAGE core, refused otherwise
