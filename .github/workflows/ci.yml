@@ -2,6 +2,7 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 # Every OS runs the whole ctest suite, so every transport carries a session
